@@ -149,6 +149,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(setItemsCmd, cmd)
 	case updateContentMsg:
 		return m.updateContentView(msg)
+	case createSnippetErrorMsg:
+		m.state = navigatingState
+		m.List().SetDelegate(snippetDelegate{m.ListStyle, navigatingState})
+		m.updateKeyMap()
+		m.displayError(fmt.Sprintf("Unable to create snippet: %v", msg.err))
+		return m, nil
 	case changeStateMsg:
 		m.List().SetDelegate(snippetDelegate{m.ListStyle, msg.newState})
 
@@ -605,6 +611,8 @@ func (m *Model) moveSnippetUp() {
 	m.List().CursorUp()
 }
 
+type createSnippetErrorMsg struct{ err error }
+
 // createNewSnippet creates a new snippet file and adds it to the the list.
 func (m *Model) createNewSnippetFile() tea.Cmd {
 	return func() tea.Msg {
@@ -625,7 +633,17 @@ func (m *Model) createNewSnippetFile() tea.Cmd {
 			Folder:   folder,
 		}
 
-		_, _ = os.Create(filepath.Join(m.config.Home, newSnippet.Path()))
+		path := filepath.Join(m.config.Home, newSnippet.Path())
+		if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+			return createSnippetErrorMsg{err}
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return createSnippetErrorMsg{err}
+		}
+		if err := f.Close(); err != nil {
+			return createSnippetErrorMsg{err}
+		}
 
 		m.List().InsertItem(m.List().Index(), newSnippet)
 		return changeStateMsg{navigatingState}
