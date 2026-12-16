@@ -131,6 +131,8 @@ func (m *Model) updateFolders() tea.Cmd {
 // changeStateMsg tells the application to enter a different state.
 type changeStateMsg struct{ newState state }
 
+type snippetCreationErrorMsg struct{ err error }
+
 // changeState returns a Cmd to enter a different state.
 func changeState(newState state) tea.Cmd {
 	return func() tea.Msg {
@@ -141,6 +143,11 @@ func changeState(newState state) tea.Cmd {
 // Update updates the model based on user interaction.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case snippetCreationErrorMsg:
+		m.state = navigatingState
+		m.updateKeyMap()
+		m.displayError(fmt.Sprintf("Unable to create snippet: %v", msg.err))
+		return m, nil
 	case updateFoldersMsg:
 		setItemsCmd := m.Folders.SetItems(msg.items)
 		m.Folders.Select(msg.selectedFolderIndex)
@@ -625,7 +632,17 @@ func (m *Model) createNewSnippetFile() tea.Cmd {
 			Folder:   folder,
 		}
 
-		_, _ = os.Create(filepath.Join(m.config.Home, newSnippet.Path()))
+		path := filepath.Join(m.config.Home, newSnippet.Path())
+		if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+			return snippetCreationErrorMsg{err}
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if err != nil {
+			return snippetCreationErrorMsg{err}
+		}
+		if err := f.Close(); err != nil {
+			return snippetCreationErrorMsg{err}
+		}
 
 		m.List().InsertItem(m.List().Index(), newSnippet)
 		return changeStateMsg{navigatingState}
