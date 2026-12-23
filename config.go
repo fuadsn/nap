@@ -64,6 +64,12 @@ func defaultHome() string { return filepath.Join(xdg.DataHome, "nap") }
 // defaultConfig returns the default config path
 func defaultConfig() string {
 	if c := os.Getenv("NAP_CONFIG"); c != "" {
+		// The documented quoted NAP_CONFIG value is not expanded by the shell.
+		if strings.HasPrefix(c, "~/") || strings.HasPrefix(c, "~"+string(filepath.Separator)) {
+			if home, err := os.UserHomeDir(); err == nil {
+				return filepath.Join(home, c[2:])
+			}
+		}
 		return c
 	}
 	cfgPath, err := xdg.ConfigFile("nap/config.yaml")
