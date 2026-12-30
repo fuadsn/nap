@@ -131,6 +131,8 @@ func (m *Model) updateFolders() tea.Cmd {
 // changeStateMsg tells the application to enter a different state.
 type changeStateMsg struct{ newState state }
 
+type snippetFileErrorMsg struct{ err error }
+
 // changeState returns a Cmd to enter a different state.
 func changeState(newState state) tea.Cmd {
 	return func() tea.Msg {
@@ -149,6 +151,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(setItemsCmd, cmd)
 	case updateContentMsg:
 		return m.updateContentView(msg)
+	case snippetFileErrorMsg:
+		m.state = navigatingState
+		m.updateKeyMap()
+		m.displayError(msg.err.Error())
+		return m, nil
 	case changeStateMsg:
 		m.List().SetDelegate(snippetDelegate{m.ListStyle, msg.newState})
 
@@ -387,7 +394,11 @@ func (m *Model) previousPane() {
 
 // editSnippet opens the editor with the selected snippet file path.
 func (m *Model) editSnippet() tea.Cmd {
-	return tea.ExecProcess(editorCmd(m.selectedSnippetFilePath()), func(err error) tea.Msg {
+	path := m.selectedSnippetFilePath()
+	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+		return func() tea.Msg { return snippetFileErrorMsg{err} }
+	}
+	return tea.ExecProcess(editorCmd(path), func(err error) tea.Msg {
 		return updateContentMsg(m.selectedSnippet())
 	})
 }
@@ -625,7 +636,17 @@ func (m *Model) createNewSnippetFile() tea.Cmd {
 			Folder:   folder,
 		}
 
-		_, _ = os.Create(filepath.Join(m.config.Home, newSnippet.Path()))
+		path := filepath.Join(m.config.Home, newSnippet.Path())
+		if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+			return snippetFileErrorMsg{err}
+		}
+		f, err := os.Create(path)
+		if err != nil {
+			return snippetFileErrorMsg{err}
+		}
+		if err := f.Close(); err != nil {
+			return snippetFileErrorMsg{err}
+		}
 
 		m.List().InsertItem(m.List().Index(), newSnippet)
 		return changeStateMsg{navigatingState}
